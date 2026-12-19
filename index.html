@@ -62,7 +62,7 @@
 
 <script>
   // ====== અહીં ફેરફાર કરો ======
-  const API = "https://YOUR-WORKER.workers.dev";   // Worker નું URL, અંતે / વગર
+  const API = "https://esp32-devices.narmadaeservices.workers.dev";   // Worker નું URL, અંતે / વગર
   // ==============================
 
   const SERVICE = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";   // ESP32 sketch જેવું જ
@@ -165,7 +165,7 @@
     }
     try {
       btDev = await navigator.bluetooth.requestDevice({
-        filters: [{ namePrefix: "ESP32-LED" }],
+        acceptAllDevices: true,
         optionalServices: [SERVICE]
       });
       btDev.addEventListener("gattserverdisconnected", () => {
@@ -177,7 +177,12 @@
       btChar = await svc.getCharacteristic(CHAR);
       updateBtUi();
       setStatus("Bluetooth connected");
-    } catch (e) { setStatus("Bluetooth: " + e.message); }
+    } catch (e) {
+      let msg = e.message;
+      if (e.name === "NotFoundError") msg = "Device not chosen, or service not found. Is this the ESP32 with the new BLE sketch?";
+      if (e.name === "NetworkError") msg = "Could not connect. Forget the ESP32 in system Bluetooth settings and try again.";
+      setStatus("Bluetooth: " + msg);
+    }
   }
 
   $("btBtn").onclick = () => {
