@@ -1,0 +1,81 @@
+<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<script>
+  const API = "https://esp32-devices.narmadaeservices.workers.dev";
+  const PREFIX = "myesp32devices22";
+  const statusEl = document.getElementById("status");
+
+  let devices = [];
+
+  // ESP32 કહે કે LED loop પૂરો થયો, ત્યારે બટન OFF કરો
+  const mq = mqtt.connect("wss://broker.hivemq.com:8884/mqtt");
+  mq.on("connect", () => mq.subscribe(PREFIX + "/status"));
+  mq.on("message", async (topic, msg) => {
+    if (msg.toString() === "LOOP_DONE") {
+      const d = devices.find(x => x.id === 5);
+      if (d && d.state) {
+        d.state = 0;
+        render();
+        await post({id: 5, state: 0});
+      }
+    }
+  });
+
+  async function post(body) {
+    const res = await fetch(API, {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(body)
+    });
+    return res.json();
+  }
+
+  async function toggle(d) {
+    d.state = d.state ? 0 : 1;
+    render();
+    try {
+      const r = await post({id: d.id, state: d.state});
+      statusEl.textContent = r.message;
+    } catch (e) {
+      statusEl.textContent = "Error: " + e.message;
+    }
+  }
+
+  async function rename(id, name) {
+    await post({id, name});
+    statusEl.textContent = "Name saved";
+  }
+
+  function render() {
+    const list = document.getElementById("list");
+    list.innerHTML = "";
+    devices.forEach(d => {
+      const card = document.createElement("div");
+      card.className = "card";
+
+      const nameBox = document.createElement("input");
+      nameBox.value = d.name;
+      nameBox.onchange = () => rename(d.id, nameBox.value);
+
+      const btn = document.createElement("button");
+      btn.textContent = d.state ? "ON" : "OFF";
+      btn.className = d.state ? "on" : "";
+      btn.onclick = () => toggle(d);
+
+      card.append(nameBox, btn);
+      list.appendChild(card);
+    });
+  }
+
+  async function load() {
+    try {
+      const res = await fetch(API);
+      devices = await res.json();
+      render();
+      statusEl.textContent = "Connected";
+    } catch (e) {
+      statusEl.textContent = "Error: " + e.message;
+    }
+  }
+
+  load();
+</script>
