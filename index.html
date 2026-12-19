@@ -1,81 +1,294 @@
-<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
-<script>
-  const API = "https://esp32-devices.narmadaeservices.workers.dev";
-  const PREFIX = "myesp32devices22";
-  const statusEl = document.getElementById("status");
+<!DOCTYPE html>
+<html lang="gu">
 
-  let devices = [];
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ESP32 Control</title>
+  <style>
+    :root {
+      --bg: #eef1f4;
+      --card: #ffffff;
+      --text: #16202a;
+      --off: #b8c0c9;
+      --on: #1f9d57;
+      --line: #cfd6dd;
+      --muted: #5d6b78;
+    }
 
-  // ESP32 કહે કે LED loop પૂરો થયો, ત્યારે બટન OFF કરો
-  const mq = mqtt.connect("wss://broker.hivemq.com:8884/mqtt");
-  mq.on("connect", () => mq.subscribe(PREFIX + "/status"));
-  mq.on("message", async (topic, msg) => {
-    if (msg.toString() === "LOOP_DONE") {
-      const d = devices.find(x => x.id === 5);
-      if (d && d.state) {
-        d.state = 0;
-        render();
-        await post({id: 5, state: 0});
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #10161c;
+        --card: #1a232c;
+        --text: #eef2f5;
+        --off: #46525e;
+        --on: #2fbf71;
+        --line: #33404c;
+        --muted: #93a1ae;
       }
     }
-  });
 
-  async function post(body) {
-    const res = await fetch(API, {
-      method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify(body)
-    });
-    return res.json();
-  }
-
-  async function toggle(d) {
-    d.state = d.state ? 0 : 1;
-    render();
-    try {
-      const r = await post({id: d.id, state: d.state});
-      statusEl.textContent = r.message;
-    } catch (e) {
-      statusEl.textContent = "Error: " + e.message;
+    * {
+      box-sizing: border-box;
     }
-  }
 
-  async function rename(id, name) {
-    await post({id, name});
-    statusEl.textContent = "Name saved";
-  }
+    body {
+      font-family: system-ui, -apple-system, "Noto Sans Gujarati", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      margin: 0;
+      padding: 24px 16px;
+      max-width: 480px;
+      margin-inline: auto;
+    }
 
-  function render() {
-    const list = document.getElementById("list");
-    list.innerHTML = "";
-    devices.forEach(d => {
-      const card = document.createElement("div");
-      card.className = "card";
+    h1 {
+      font-size: 22px;
+      margin: 0 0 4px;
+    }
 
-      const nameBox = document.createElement("input");
-      nameBox.value = d.name;
-      nameBox.onchange = () => rename(d.id, nameBox.value);
+    #status {
+      font-size: 13px;
+      color: var(--muted);
+      margin: 0 0 16px;
+    }
 
-      const btn = document.createElement("button");
-      btn.textContent = d.state ? "ON" : "OFF";
-      btn.className = d.state ? "on" : "";
-      btn.onclick = () => toggle(d);
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 12px 14px;
+      margin: 10px 0;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
 
-      card.append(nameBox, btn);
-      list.appendChild(card);
-    });
-  }
+    input {
+      flex: 1;
+      min-width: 0;
+      font-size: 16px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: transparent;
+      color: var(--text);
+    }
 
-  async function load() {
-    try {
-      const res = await fetch(API);
-      devices = await res.json();
+    button {
+      border: 0;
+      border-radius: 20px;
+      padding: 10px 22px;
+      font-size: 16px;
+      cursor: pointer;
+      color: #fff;
+      background: var(--off);
+      min-width: 90px;
+    }
+
+    button.on {
+      background: var(--on);
+    }
+
+    button:focus-visible,
+    input:focus-visible {
+      outline: 2px solid var(--on);
+      outline-offset: 2px;
+    }
+
+    #login {
+      display: none;
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    #login input {
+      flex: none;
+    }
+
+    #login button {
+      background: var(--on);
+    }
+
+    #logout {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid var(--line);
+      min-width: 0;
+      padding: 6px 14px;
+      font-size: 14px;
+    }
+
+    #app {
+      display: none;
+    }
+
+    .top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+  </style>
+</head>
+
+<body>
+  <div class="top">
+    <h1>ESP32 Devices</h1>
+    <button id="logout" style="display:none">Logout</button>
+  </div>
+  <p id="status">Loading...</p>
+
+  <div id="login" class="card">
+    <input id="user" placeholder="Username" autocomplete="username">
+    <input id="pass" type="password" placeholder="Password" autocomplete="current-password">
+    <button id="loginBtn">Login</button>
+  </div>
+
+  <div id="app">
+    <div id="list"></div>
+  </div>
+
+  <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
+  <script>
+    // ====== અહીં ફેરફાર કરો ======
+    const API = "https://esp32-devices.narmadaeservices.workers.dev/";   // Worker નું URL, અંતે / વગર
+    const PREFIX = "myesp32devices22";                  // ESP32 અને Worker માં પણ આ જ
+    // ==============================
+
+    const statusEl = document.getElementById("status");
+    const loginBox = document.getElementById("login");
+    const appBox = document.getElementById("app");
+    const logoutBtn = document.getElementById("logout");
+
+    let token = "";
+    try {token = localStorage.getItem("token") || "";} catch (e) { }
+    let devices = [];
+    let mq = null;
+
+    // ---------- Worker ને request (token સાથે) ----------
+    async function call(path, method, body) {
+      const res = await fetch(API + path, {
+        method,
+        headers: {"Content-Type": "application/json", "Authorization": "Bearer " + token},
+        body: body ? JSON.stringify(body) : undefined
+      });
+      if (res.status === 401) {logout(); throw new Error("Please login");}
+      return res.json();
+    }
+
+    // ---------- Login / Logout ----------
+    async function login() {
+      statusEl.textContent = "Checking...";
+      try {
+        const res = await fetch(API + "/login", {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({
+            username: document.getElementById("user").value,
+            password: document.getElementById("pass").value
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) {statusEl.textContent = data.message || "Login failed"; return;}
+        token = data.token;
+        try {localStorage.setItem("token", token);} catch (e) { }
+        document.getElementById("pass").value = "";
+        startApp();
+      } catch (e) {
+        statusEl.textContent = "Error: " + e.message;
+      }
+    }
+
+    function logout() {
+      token = "";
+      try {localStorage.removeItem("token");} catch (e) { }
+      if (mq) {mq.end(); mq = null;}
+      appBox.style.display = "none";
+      logoutBtn.style.display = "none";
+      loginBox.style.display = "flex";
+      statusEl.textContent = "Please login";
+    }
+
+    document.getElementById("loginBtn").onclick = login;
+    document.getElementById("pass").onkeydown = e => {if (e.key === "Enter") login();};
+    logoutBtn.onclick = logout;
+
+    // ---------- LED loop પૂરો થાય ત્યારે ESP32 નો સંદેશ ----------
+    function listenMqtt() {
+      mq = mqtt.connect("wss://broker.hivemq.com:8884/mqtt");
+      mq.on("connect", () => mq.subscribe(PREFIX + "/status"));
+      mq.on("message", async (topic, msg) => {
+        if (msg.toString() === "LOOP_DONE") {
+          const d = devices.find(x => x.id === 5);
+          if (d && d.state) {
+            d.state = 0;
+            render();
+            try {await call("/", "POST", {id: 5, state: 0});} catch (e) { }
+          }
+        }
+      });
+    }
+
+    // ---------- Devices ----------
+    async function toggle(d) {
+      d.state = d.state ? 0 : 1;
       render();
-      statusEl.textContent = "Connected";
-    } catch (e) {
-      statusEl.textContent = "Error: " + e.message;
+      try {
+        const r = await call("/", "POST", {id: d.id, state: d.state});
+        statusEl.textContent = r.message;
+      } catch (e) {statusEl.textContent = "Error: " + e.message;}
     }
-  }
 
-  load();
-</script>
+    async function rename(id, name) {
+      try {
+        await call("/", "POST", {id, name});
+        statusEl.textContent = "Name saved";
+      } catch (e) {statusEl.textContent = "Error: " + e.message;}
+    }
+
+    function render() {
+      const list = document.getElementById("list");
+      list.innerHTML = "";
+      devices.forEach(d => {
+        const card = document.createElement("div");
+        card.className = "card";
+
+        const nameBox = document.createElement("input");
+        nameBox.value = d.name;
+        nameBox.onchange = () => rename(d.id, nameBox.value);
+
+        const btn = document.createElement("button");
+        btn.textContent = d.state ? "ON" : "OFF";
+        btn.className = d.state ? "on" : "";
+        btn.onclick = () => toggle(d);
+
+        card.append(nameBox, btn);
+        list.appendChild(card);
+      });
+    }
+
+    async function startApp() {
+      try {
+        const data = await call("/", "GET");
+        loginBox.style.display = "none";
+        appBox.style.display = "block";
+        logoutBtn.style.display = "inline-block";
+        if (!Array.isArray(data)) {
+          statusEl.textContent = "Worker error: " + (data.message || "unknown");
+          return;
+        }
+        devices = data;
+        statusEl.textContent = data.length ? "Connected" : "No devices in D1. Run the INSERT SQL.";
+        render();
+        if (!mq) listenMqtt();
+      } catch (e) {
+        statusEl.textContent = e.message;
+      }
+    }
+
+    if (token) startApp(); else logout();
+  </script>
+</body>
+
+</html>
