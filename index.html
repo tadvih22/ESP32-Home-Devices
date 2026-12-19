@@ -1,294 +1,248 @@
 <!DOCTYPE html>
 <html lang="gu">
-
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ESP32 Control</title>
-  <style>
-    :root {
-      --bg: #eef1f4;
-      --card: #ffffff;
-      --text: #16202a;
-      --off: #b8c0c9;
-      --on: #1f9d57;
-      --line: #cfd6dd;
-      --muted: #5d6b78;
-    }
-
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --bg: #10161c;
-        --card: #1a232c;
-        --text: #eef2f5;
-        --off: #46525e;
-        --on: #2fbf71;
-        --line: #33404c;
-        --muted: #93a1ae;
-      }
-    }
-
-    * {
-      box-sizing: border-box;
-    }
-
-    body {
-      font-family: system-ui, -apple-system, "Noto Sans Gujarati", sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      margin: 0;
-      padding: 24px 16px;
-      max-width: 480px;
-      margin-inline: auto;
-    }
-
-    h1 {
-      font-size: 22px;
-      margin: 0 0 4px;
-    }
-
-    #status {
-      font-size: 13px;
-      color: var(--muted);
-      margin: 0 0 16px;
-    }
-
-    .card {
-      background: var(--card);
-      border: 1px solid var(--line);
-      border-radius: 12px;
-      padding: 12px 14px;
-      margin: 10px 0;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 12px;
-    }
-
-    input {
-      flex: 1;
-      min-width: 0;
-      font-size: 16px;
-      padding: 8px 10px;
-      border-radius: 8px;
-      border: 1px solid var(--line);
-      background: transparent;
-      color: var(--text);
-    }
-
-    button {
-      border: 0;
-      border-radius: 20px;
-      padding: 10px 22px;
-      font-size: 16px;
-      cursor: pointer;
-      color: #fff;
-      background: var(--off);
-      min-width: 90px;
-    }
-
-    button.on {
-      background: var(--on);
-    }
-
-    button:focus-visible,
-    input:focus-visible {
-      outline: 2px solid var(--on);
-      outline-offset: 2px;
-    }
-
-    #login {
-      display: none;
-      flex-direction: column;
-      align-items: stretch;
-    }
-
-    #login input {
-      flex: none;
-    }
-
-    #login button {
-      background: var(--on);
-    }
-
-    #logout {
-      background: transparent;
-      color: var(--muted);
-      border: 1px solid var(--line);
-      min-width: 0;
-      padding: 6px 14px;
-      font-size: 14px;
-    }
-
-    #app {
-      display: none;
-    }
-
-    .top {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-    }
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ESP32 Control</title>
+<style>
+  :root { --bg:#eef1f4; --card:#ffffff; --text:#16202a; --off:#b8c0c9; --on:#1f9d57; --line:#cfd6dd; --muted:#5d6b78; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#10161c; --card:#1a232c; --text:#eef2f5; --off:#46525e; --on:#2fbf71; --line:#33404c; --muted:#93a1ae; }
+  }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, "Noto Sans Gujarati", sans-serif; background: var(--bg); color: var(--text);
+         margin: 0; padding: 24px 16px; max-width: 480px; margin-inline: auto; }
+  h1 { font-size: 22px; margin: 0; }
+  #status { font-size: 13px; color: var(--muted); margin: 8px 0 12px; min-height: 18px; }
+  .top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+  .tabs { display: flex; gap: 8px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin: 10px 0;
+          display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .col { flex-direction: column; align-items: stretch; }
+  input, select { flex: 1; min-width: 0; font-size: 16px; padding: 8px 10px; border-radius: 8px;
+          border: 1px solid var(--line); background: transparent; color: var(--text); }
+  .col input { flex: none; }
+  button { border: 0; border-radius: 20px; padding: 10px 22px; font-size: 16px; cursor: pointer;
+           color: #fff; background: var(--off); min-width: 90px; }
+  button.on, .col button { background: var(--on); }
+  .tab { flex: 1; min-width: 0; border-radius: 10px; padding: 8px 0; font-size: 15px; background: transparent;
+         color: var(--muted); border: 1px solid var(--line); }
+  .tab.active { background: var(--on); color: #fff; border-color: var(--on); }
+  #logout { background: transparent; color: var(--muted); border: 1px solid var(--line); min-width: 0; padding: 6px 14px; font-size: 14px; }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--on); outline-offset: 2px; }
+</style>
 </head>
-
 <body>
   <div class="top">
     <h1>ESP32 Devices</h1>
     <button id="logout" style="display:none">Logout</button>
   </div>
-  <p id="status">Loading...</p>
 
-  <div id="login" class="card">
+  <div class="tabs">
+    <button class="tab" data-m="net">Internet</button>
+    <button class="tab" data-m="bt">Bluetooth</button>
+  </div>
+  <p id="status"></p>
+
+  <!-- Internet: login -->
+  <div id="netLogin" class="card col" style="display:none">
     <input id="user" placeholder="Username" autocomplete="username">
     <input id="pass" type="password" placeholder="Password" autocomplete="current-password">
     <button id="loginBtn">Login</button>
   </div>
 
-  <div id="app">
-    <div id="list"></div>
+  <!-- Bluetooth: connect bar -->
+  <div id="btBar" class="card" style="display:none">
+    <span id="btState">Not connected</span>
+    <button id="btBtn">Connect</button>
   </div>
 
-  <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
-  <script>
-    // ====== અહીં ફેરફાર કરો ======
-    const API = "https://esp32-devices.narmadaeservices.workers.dev";   // Worker નું URL, અંતે / વગર
-    const PREFIX = "myesp32devices22";                  // ESP32 અને Worker માં પણ આ જ
-    // ==============================
+  <!-- Internet + Bluetooth: devices -->
+  <div id="list"></div>
 
-    const statusEl = document.getElementById("status");
-    const loginBox = document.getElementById("login");
-    const appBox = document.getElementById("app");
-    const logoutBtn = document.getElementById("logout");
+<script>
+  // ====== અહીં ફેરફાર કરો ======
+  const API = "https://YOUR-WORKER.workers.dev";   // Worker નું URL, અંતે / વગર
+  // ==============================
 
-    let token = "";
-    try {token = localStorage.getItem("token") || "";} catch (e) { }
-    let devices = [];
-    let mq = null;
+  const SERVICE = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";   // ESP32 sketch જેવું જ
+  const CHAR    = "6e400002-b5a3-f393-e0a9-e50e24dcca9e";
 
-    // ---------- Worker ને request (token સાથે) ----------
-    async function call(path, method, body) {
-      const res = await fetch(API + path, {
-        method,
-        headers: {"Content-Type": "application/json", "Authorization": "Bearer " + token},
-        body: body ? JSON.stringify(body) : undefined
+  const $ = id => document.getElementById(id);
+  const setStatus = t => { $("status").textContent = t; };
+
+  let mode = "net";
+  let token = "";
+  try { token = localStorage.getItem("token") || ""; } catch (e) {}
+
+  const defaults = ["Device 1", "Device 2", "Device 3", "Device 4", "LED Loop"];
+  const lists = {
+    net: [],
+    bt: defaults.map((n, i) => ({ id: i + 1, name: n, state: 0 }))
+  };
+
+  let btDev = null, btChar = null;
+
+  // ---------- ટૅબ ----------
+  function showTab(m) {
+    mode = m;
+    document.querySelectorAll(".tab").forEach(b => b.classList.toggle("active", b.dataset.m === m));
+    const loggedIn = !!token;
+    $("netLogin").style.display = (m === "net" && !loggedIn) ? "flex" : "none";
+    $("btBar").style.display    = m === "bt" ? "flex" : "none";
+    $("list").style.display     = ((m === "net" && loggedIn) || m === "bt") ? "block" : "none";
+    $("logout").style.display   = (m === "net" && loggedIn) ? "inline-block" : "none";
+
+    if (m === "net") { setStatus(loggedIn ? "" : "Please login"); if (loggedIn) loadNet(); }
+    if (m === "bt")  { setStatus(btChar ? "Bluetooth connected" : "Press Connect to pair with the ESP32"); }
+    render();
+  }
+  document.querySelectorAll(".tab").forEach(b => b.onclick = () => showTab(b.dataset.m));
+
+  // ---------- Worker (Internet mode) ----------
+  async function call(path, method, body) {
+    const res = await fetch(API + path, {
+      method,
+      headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+      body: body ? JSON.stringify(body) : undefined
+    });
+    if (res.status === 401) { logout(); throw new Error("Please login in the Internet tab"); }
+    return res.json();
+  }
+
+  async function login() {
+    setStatus("Checking...");
+    try {
+      const res = await fetch(API + "/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: $("user").value, password: $("pass").value })
       });
-      if (res.status === 401) {logout(); throw new Error("Please login");}
-      return res.json();
-    }
+      const data = await res.json();
+      if (!res.ok) { setStatus(data.message || "Login failed"); return; }
+      token = data.token;
+      try { localStorage.setItem("token", token); } catch (e) {}
+      $("pass").value = "";
+      showTab("net");
+    } catch (e) { setStatus("Error: " + e.message); }
+  }
 
-    // ---------- Login / Logout ----------
-    async function login() {
-      statusEl.textContent = "Checking...";
-      try {
-        const res = await fetch(API + "/login", {
-          method: "POST",
-          headers: {"Content-Type": "application/json"},
-          body: JSON.stringify({
-            username: document.getElementById("user").value,
-            password: document.getElementById("pass").value
-          })
-        });
-        const data = await res.json();
-        if (!res.ok) {statusEl.textContent = data.message || "Login failed"; return;}
-        token = data.token;
-        try {localStorage.setItem("token", token);} catch (e) { }
-        document.getElementById("pass").value = "";
-        startApp();
-      } catch (e) {
-        statusEl.textContent = "Error: " + e.message;
-      }
-    }
+  function logout() {
+    token = "";
+    try { localStorage.removeItem("token"); } catch (e) {}
+    lists.net = [];
+    showTab(mode);
+  }
 
-    function logout() {
-      token = "";
-      try {localStorage.removeItem("token");} catch (e) { }
-      if (mq) {mq.end(); mq = null;}
-      appBox.style.display = "none";
-      logoutBtn.style.display = "none";
-      loginBox.style.display = "flex";
-      statusEl.textContent = "Please login";
-    }
-
-    document.getElementById("loginBtn").onclick = login;
-    document.getElementById("pass").onkeydown = e => {if (e.key === "Enter") login();};
-    logoutBtn.onclick = logout;
-
-    // ---------- LED loop પૂરો થાય ત્યારે ESP32 નો સંદેશ ----------
-    function listenMqtt() {
-      mq = mqtt.connect("wss://broker.hivemq.com:8884/mqtt");
-      mq.on("connect", () => mq.subscribe(PREFIX + "/status"));
-      mq.on("message", async (topic, msg) => {
-        if (msg.toString() === "LOOP_DONE") {
-          const d = devices.find(x => x.id === 5);
-          if (d && d.state) {
-            d.state = 0;
-            render();
-            try {await call("/", "POST", {id: 5, state: 0});} catch (e) { }
-          }
-        }
-      });
-    }
-
-    // ---------- Devices ----------
-    async function toggle(d) {
-      d.state = d.state ? 0 : 1;
+  async function loadNet() {
+    try {
+      const data = await call("/", "GET");
+      if (!Array.isArray(data)) { setStatus("Worker error: " + (data.message || "unknown")); return; }
+      lists.net = data;
+      lists.bt = data.map(d => ({
+        id: d.id, name: d.name,
+        state: (lists.bt.find(x => x.id === d.id) || {}).state || 0
+      }));
+      setStatus(data.length ? "Connected" : "No devices in D1. Run the INSERT SQL.");
       render();
-      try {
-        const r = await call("/", "POST", {id: d.id, state: d.state});
-        statusEl.textContent = r.message;
-      } catch (e) {statusEl.textContent = "Error: " + e.message;}
+    } catch (e) { setStatus("Error: " + e.message); }
+  }
+
+  $("loginBtn").onclick = login;
+  $("pass").onkeydown = e => { if (e.key === "Enter") login(); };
+  $("logout").onclick = logout;
+
+  // ---------- Bluetooth ----------
+  function updateBtUi() {
+    $("btState").textContent = btChar ? "Connected: " + btDev.name : "Not connected";
+    $("btBtn").textContent = btChar ? "Disconnect" : "Connect";
+  }
+
+  async function btConnect() {
+    if (!navigator.bluetooth) {
+      setStatus("This browser has no Bluetooth support. Use Chrome on Android or desktop.");
+      return;
     }
-
-    async function rename(id, name) {
-      try {
-        await call("/", "POST", {id, name});
-        statusEl.textContent = "Name saved";
-      } catch (e) {statusEl.textContent = "Error: " + e.message;}
-    }
-
-    function render() {
-      const list = document.getElementById("list");
-      list.innerHTML = "";
-      devices.forEach(d => {
-        const card = document.createElement("div");
-        card.className = "card";
-
-        const nameBox = document.createElement("input");
-        nameBox.value = d.name;
-        nameBox.onchange = () => rename(d.id, nameBox.value);
-
-        const btn = document.createElement("button");
-        btn.textContent = d.state ? "ON" : "OFF";
-        btn.className = d.state ? "on" : "";
-        btn.onclick = () => toggle(d);
-
-        card.append(nameBox, btn);
-        list.appendChild(card);
+    try {
+      btDev = await navigator.bluetooth.requestDevice({
+        filters: [{ namePrefix: "ESP32-LED" }],
+        optionalServices: [SERVICE]
       });
-    }
+      btDev.addEventListener("gattserverdisconnected", () => {
+        btChar = null; updateBtUi();
+        if (mode === "bt") setStatus("Bluetooth disconnected");
+      });
+      const server = await btDev.gatt.connect();
+      const svc = await server.getPrimaryService(SERVICE);
+      btChar = await svc.getCharacteristic(CHAR);
+      updateBtUi();
+      setStatus("Bluetooth connected");
+    } catch (e) { setStatus("Bluetooth: " + e.message); }
+  }
 
-    async function startApp() {
-      try {
-        const data = await call("/", "GET");
-        loginBox.style.display = "none";
-        appBox.style.display = "block";
-        logoutBtn.style.display = "inline-block";
-        if (!Array.isArray(data)) {
-          statusEl.textContent = "Worker error: " + (data.message || "unknown");
-          return;
-        }
-        devices = data;
-        statusEl.textContent = data.length ? "Connected" : "No devices in D1. Run the INSERT SQL.";
-        render();
-        if (!mq) listenMqtt();
-      } catch (e) {
-        statusEl.textContent = e.message;
+  $("btBtn").onclick = () => {
+    if (btChar) btDev.gatt.disconnect(); else btConnect();
+  };
+
+  async function btSend(text) {
+    if (!btChar) throw new Error("Bluetooth not connected");
+    await btChar.writeValue(new TextEncoder().encode(text));
+  }
+
+  // ---------- ON/OFF મોકલવું (બંને રીતે) ----------
+  async function sendChanges(changes, via) {
+    const list = lists[via];
+    const old = changes.map(c => ({ c, prev: (list.find(x => x.id === c.id) || {}).state }));
+    changes.forEach(c => { const d = list.find(x => x.id === c.id); if (d) d.state = c.state; });
+    try {
+      if (via === "bt") {
+        await btSend(list.map(d => d.state ? "1" : "0").join(""));
+      } else {
+        for (const c of changes) await call("/", "POST", c);   // D1 માં save + ESP32 ને ટપાલ
       }
+    } catch (e) {
+      old.forEach(o => { const d = list.find(x => x.id === o.c.id); if (d) d.state = o.prev; });
+      throw e;
     }
+  }
 
-    if (token) startApp(); else logout();
-  </script>
+  async function toggle(d) {
+    try {
+      await sendChanges([{ id: d.id, state: d.state ? 0 : 1 }], mode);
+      setStatus("Sent");
+    } catch (e) { setStatus("Error: " + e.message); }
+    render();
+  }
+
+  async function rename(id, name) {
+    if (mode !== "net") return;
+    try { await call("/", "POST", { id, name }); setStatus("Name saved"); }
+    catch (e) { setStatus("Error: " + e.message); }
+  }
+
+  function render() {
+    const list = $("list");
+    list.innerHTML = "";
+    lists[mode].forEach(d => {
+      const card = document.createElement("div");
+      card.className = "card";
+
+      const nameBox = document.createElement("input");
+      nameBox.value = d.name;
+      nameBox.readOnly = mode === "bt";        // નામ Internet mode માં બદલાય
+      nameBox.onchange = () => rename(d.id, nameBox.value);
+
+      const btn = document.createElement("button");
+      btn.textContent = d.state ? "ON" : "OFF";
+      btn.className = d.state ? "on" : "";
+      btn.onclick = () => toggle(d);
+
+      card.append(nameBox, btn);
+      list.appendChild(card);
+    });
+  }
+
+  showTab("net");
+</script>
 </body>
-
 </html>
