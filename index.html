@@ -29,6 +29,12 @@
          color: var(--muted); border: 1px solid var(--line); }
   .tab.active { background: var(--on); color: #fff; border-color: var(--on); }
   #logout { background: transparent; color: var(--muted); border: 1px solid var(--line); min-width: 0; padding: 6px 14px; font-size: 14px; }
+  button.busy { opacity: .75; cursor: wait; }
+  button.busy::before { content: ""; display: inline-block; width: 14px; height: 14px; margin-right: 8px;
+                        vertical-align: -2px; border: 2px solid rgba(255,255,255,.4); border-top-color: #fff;
+                        border-radius: 50%; animation: spin .7s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { button.busy::before { display: none; } }
   .ota-track { height: 18px; border-radius: 9px; background: var(--line); overflow: hidden; }
   .ota-fill { height: 100%; width: 0; background-color: var(--on); transition: width .25s ease; }
   .ota-fill.run { background-image: linear-gradient(45deg, rgba(255,255,255,.28) 25%, transparent 25%,
@@ -102,6 +108,7 @@
   };
 
   let btDev = null, btChar = null, btOta = null;
+  const pending = new Set();   // જે બટનનું કામ ચાલુ છે
 
   // ---------- ટૅબ ----------
   function showTab(m) {
@@ -283,10 +290,16 @@
   }
 
   async function toggle(d) {
+    const m = mode;
+    const key = m + ":" + d.id;
+    pending.add(key);
     try {
-      await sendChanges([{ id: d.id, state: d.state ? 0 : 1 }], mode);
+      const job = sendChanges([{ id: d.id, state: d.state ? 0 : 1 }], m);
+      render();                  // spinner બતાવો
+      await job;                 // સેવ/મોકલાય ત્યાં સુધી રાહ
       setStatus("Sent");
     } catch (e) { setStatus("Error: " + e.message); }
+    pending.delete(key);
     render();
   }
 
@@ -308,9 +321,11 @@
       nameBox.readOnly = mode === "bt";        // નામ Internet mode માં બદલાય
       nameBox.onchange = () => rename(d.id, nameBox.value);
 
+      const busy = pending.has(mode + ":" + d.id);
       const btn = document.createElement("button");
-      btn.textContent = d.state ? "ON" : "OFF";
-      btn.className = d.state ? "on" : "";
+      btn.textContent = (d.state ? "ON" : "OFF") + (busy ? "…" : "");
+      btn.className = (d.state ? "on" : "") + (busy ? " busy" : "");
+      btn.disabled = busy;
       btn.onclick = () => toggle(d);
 
       card.append(nameBox, btn);
