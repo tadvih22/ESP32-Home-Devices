@@ -74,6 +74,15 @@
   <!-- Internet + Bluetooth: devices -->
   <div id="list"></div>
 
+  <!-- Internet OTA -->
+  <div id="netOtaBox" class="card col" style="display:none">
+    <strong>Firmware update (Internet)</strong>
+    <input id="netOtaFile" type="file" accept=".bin">
+    <div class="ota-track"><div id="netOtaFill" class="ota-fill"></div></div>
+    <div id="netOtaText" class="ota-text">0%</div>
+    <button id="netOtaBtn">Upload and update ESP32</button>
+  </div>
+
   <!-- Bluetooth OTA -->
   <div id="otaBox" class="card col" style="display:none">
     <strong>Firmware update (Bluetooth)</strong>
@@ -84,9 +93,11 @@
     <button id="otaBtn">Update firmware</button>
   </div>
 
+<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <script>
   // ====== અહીં ફેરફાર કરો ======
   const API = "https://esp32-devices.narmadaeservices.workers.dev";   // Worker નું URL, અંતે / વગર
+  const PREFIX = "myesp32devices22";               // ESP32 અને Worker ના topic જેવું જ
   // ==============================
 
   const SERVICE = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";   // ESP32 sketch જેવું જ
@@ -118,6 +129,7 @@
     $("netLogin").style.display = (m === "net" && !loggedIn) ? "flex" : "none";
     $("btBar").style.display    = m === "bt" ? "flex" : "none";
     $("otaBox").style.display   = m === "bt" ? "flex" : "none";
+    $("netOtaBox").style.display = (m === "net" && loggedIn) ? "flex" : "none";
     $("list").style.display     = ((m === "net" && loggedIn) || m === "bt") ? "block" : "none";
     $("logout").style.display   = (m === "net" && loggedIn) ? "inline-block" : "none";
 
@@ -222,6 +234,80 @@
     if (!btChar) throw new Error("Bluetooth not connected");
     await btChar.writeValue(new TextEncoder().encode(text));
   }
+
+  // ---------- Internet OTA ----------
+  let mq = null, otaTimer = null;
+
+  function netBar(label, pct, running) {
+    $("netOtaFill").style.width = pct + "%";
+    $("netOtaFill").classList.toggle("run", !!running);
+    $("netOtaText").textContent = label + " " + pct + "%";
+  }
+
+  function netOtaEnd(text) {
+    clearTimeout(otaTimer);
+    $("netOtaBtn").disabled = false;
+    $("netOtaFill").classList.remove("run");
+    $("netOtaText").textContent = text;
+    setStatus(text);
+    if (mq) { mq.end(); mq = null; }
+  }
+
+  function waitEsp() {          // ESP32 90 સેકન્ડ કંઈ ન કહે તો
+    clearTimeout(otaTimer);
+    otaTimer = setTimeout(() => netOtaEnd("No response from ESP32 (offline?)"), 90000);
+  }
+
+  function ensureMq() {
+    return new Promise((resolve, reject) => {
+      mq = mqtt.connect("wss://broker.hivemq.com:8884/mqtt");
+      mq.on("connect", () => mq.subscribe(PREFIX + "/otastatus", err => err ? reject(err) : resolve()));
+      mq.on("message", (t, m) => {
+        const msg = m.toString();
+        if (msg.startsWith("P:")) { netBar("ESP32 downloading", Number(msg.slice(2)), true); waitEsp(); }
+        else if (msg === "DONE") netOtaEnd("Done. ESP32 is restarting");
+        else if (msg.startsWith("FAIL")) netOtaEnd("Failed (" + msg.slice(5) + ")");
+      });
+    });
+  }
+
+  async function netOtaUpdate() {
+    const file = $("netOtaFile").files[0];
+    if (!file) { setStatus("Choose the .ino.bin file"); return; }
+    if (typeof mqtt === "undefined") { setStatus("MQTT library not loaded (check internet)"); return; }
+
+    $("netOtaBtn").disabled = true;
+    netBar("Uploading", 0, true);
+    setStatus("Uploading firmware to the server...");
+    try {
+      await new Promise((resolve, reject) => {
+        const x = new XMLHttpRequest();
+        x.open("POST", API + "/firmware");
+        x.setRequestHeader("Authorization", "Bearer " + token);
+        x.upload.onprogress = e => {
+          if (e.lengthComputable) netBar("Uploading", Math.round(e.loaded * 100 / e.total), true);
+        };
+        x.onload = () => {
+          if (x.status === 200) return resolve();
+          if (x.status === 401) { logout(); return reject(new Error("Please login")); }
+          let msg = "Upload failed";
+          try { msg = JSON.parse(x.responseText).message; } catch (e) {}
+          reject(new Error(msg));
+        };
+        x.onerror = () => reject(new Error("Upload failed (network)"));
+        x.send(file);
+      });
+
+      netBar("ESP32 downloading", 0, true);
+      setStatus("Firmware uploaded. Waiting for the ESP32...");
+      await ensureMq();
+      waitEsp();
+      await call("/ota-start", "POST");
+    } catch (e) {
+      netOtaEnd("Failed: " + e.message);
+    }
+  }
+  $("netOtaBtn").onclick = netOtaUpdate;
 
   // ---------- Bluetooth OTA (firmware update) ----------
   function setOta(pct, running, done, total) {
