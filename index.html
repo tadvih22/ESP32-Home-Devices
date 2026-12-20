@@ -29,6 +29,14 @@
          color: var(--muted); border: 1px solid var(--line); }
   .tab.active { background: var(--on); color: #fff; border-color: var(--on); }
   #logout { background: transparent; color: var(--muted); border: 1px solid var(--line); min-width: 0; padding: 6px 14px; font-size: 14px; }
+  .ota-track { height: 18px; border-radius: 9px; background: var(--line); overflow: hidden; }
+  .ota-fill { height: 100%; width: 0; background-color: var(--on); transition: width .25s ease; }
+  .ota-fill.run { background-image: linear-gradient(45deg, rgba(255,255,255,.28) 25%, transparent 25%,
+                  transparent 50%, rgba(255,255,255,.28) 50%, rgba(255,255,255,.28) 75%, transparent 75%);
+                  background-size: 28px 28px; animation: ota-stripes .8s linear infinite; }
+  @keyframes ota-stripes { to { background-position: 28px 0; } }
+  .ota-text { text-align: center; font-size: 22px; font-weight: 600; }
+  @media (prefers-reduced-motion: reduce) { .ota-fill.run { animation: none; } }
   button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--on); outline-offset: 2px; }
 </style>
 </head>
@@ -60,20 +68,32 @@
   <!-- Internet + Bluetooth: devices -->
   <div id="list"></div>
 
+  <!-- Bluetooth OTA -->
+  <div id="otaBox" class="card col" style="display:none">
+    <strong>Firmware update (Bluetooth)</strong>
+    <input id="otaFile" type="file" accept=".bin">
+    <input id="otaKey" type="password" placeholder="OTA key">
+    <div class="ota-track"><div id="otaFill" class="ota-fill"></div></div>
+    <div id="otaText" class="ota-text">0%</div>
+    <button id="otaBtn">Update firmware</button>
+  </div>
+
 <script>
   // ====== અહીં ફેરફાર કરો ======
-  const API = "https://esp32-devices.narmadaeservices.workers.dev";   // Worker નું URL, અંતે / વગર
+  const API = "https://YOUR-WORKER.workers.dev";   // Worker નું URL, અંતે / વગર
   // ==============================
 
   const SERVICE = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";   // ESP32 sketch જેવું જ
   const CHAR    = "6e400002-b5a3-f393-e0a9-e50e24dcca9e";
+  const OTA_CHAR = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";
 
   const $ = id => document.getElementById(id);
   const setStatus = t => { $("status").textContent = t; };
 
   let mode = "net";
   let token = "";
-  try { token = localStorage.getItem("token") || ""; } catch (e) {}
+  try { localStorage.removeItem("token"); } catch (e) {}   // જૂનો saved login કાઢી નાખો
+  try { token = sessionStorage.getItem("token") || ""; } catch (e) {}
 
   const defaults = ["Device 1", "Device 2", "Device 3", "Device 4", "LED Loop"];
   const lists = {
@@ -81,7 +101,7 @@
     bt: defaults.map((n, i) => ({ id: i + 1, name: n, state: 0 }))
   };
 
-  let btDev = null, btChar = null;
+  let btDev = null, btChar = null, btOta = null;
 
   // ---------- ટૅબ ----------
   function showTab(m) {
@@ -90,6 +110,7 @@
     const loggedIn = !!token;
     $("netLogin").style.display = (m === "net" && !loggedIn) ? "flex" : "none";
     $("btBar").style.display    = m === "bt" ? "flex" : "none";
+    $("otaBox").style.display   = m === "bt" ? "flex" : "none";
     $("list").style.display     = ((m === "net" && loggedIn) || m === "bt") ? "block" : "none";
     $("logout").style.display   = (m === "net" && loggedIn) ? "inline-block" : "none";
 
@@ -121,7 +142,7 @@
       const data = await res.json();
       if (!res.ok) { setStatus(data.message || "Login failed"); return; }
       token = data.token;
-      try { localStorage.setItem("token", token); } catch (e) {}
+      try { sessionStorage.setItem("token", token); } catch (e) {}
       $("pass").value = "";
       showTab("net");
     } catch (e) { setStatus("Error: " + e.message); }
@@ -129,7 +150,7 @@
 
   function logout() {
     token = "";
-    try { localStorage.removeItem("token"); } catch (e) {}
+    try { sessionStorage.removeItem("token"); } catch (e) {}
     lists.net = [];
     showTab(mode);
   }
@@ -169,12 +190,13 @@
         optionalServices: [SERVICE]
       });
       btDev.addEventListener("gattserverdisconnected", () => {
-        btChar = null; updateBtUi();
+        btChar = null; btOta = null; updateBtUi();
         if (mode === "bt") setStatus("Bluetooth disconnected");
       });
       const server = await btDev.gatt.connect();
       const svc = await server.getPrimaryService(SERVICE);
       btChar = await svc.getCharacteristic(CHAR);
+      try { btOta = await svc.getCharacteristic(OTA_CHAR); } catch (e) { btOta = null; }
       updateBtUi();
       setStatus("Bluetooth connected");
     } catch (e) {
@@ -193,6 +215,55 @@
     if (!btChar) throw new Error("Bluetooth not connected");
     await btChar.writeValue(new TextEncoder().encode(text));
   }
+
+  // ---------- Bluetooth OTA (firmware update) ----------
+  function setOta(pct, running, done, total) {
+    $("otaFill").style.width = (pct || 0) + "%";
+    $("otaFill").classList.toggle("run", !!running);
+    if (pct !== null) {
+      $("otaText").textContent = pct + "%" +
+        (total ? "  (" + Math.round(done / 1024) + " / " + Math.round(total / 1024) + " KB)" : "");
+    }
+  }
+
+  async function otaUpdate() {
+    if (!btChar || !btOta) { setStatus("Connect Bluetooth first (ESP32 needs the OTA sketch)"); return; }
+    const file = $("otaFile").files[0];
+    if (!file) { setStatus("Choose the .ino.bin file"); return; }
+    if (!$("otaKey").value) { setStatus("Enter the OTA key"); return; }
+
+    const data = new Uint8Array(await file.arrayBuffer());
+    const enc = new TextEncoder();
+    const write = v => btOta.writeValueWithResponse ? btOta.writeValueWithResponse(v) : btOta.writeValue(v);
+    const packet = (type, payload) => {
+      const p = new Uint8Array(1 + payload.length);
+      p[0] = type; p.set(payload, 1);
+      return p;
+    };
+
+    $("otaBtn").disabled = true;
+    setOta(0, true);
+    setStatus("Updating... keep the phone near the ESP32");
+    try {
+      await write(packet(1, enc.encode(data.length + ":" + $("otaKey").value)));   // START
+      const CH = 199;
+      for (let i = 0; i < data.length; i += CH) {
+        await write(packet(2, data.slice(i, i + CH)));                              // DATA
+        const pct = Math.min(100, Math.round((i + CH) * 100 / data.length));
+        setOta(pct, true, Math.min(i + CH, data.length), data.length);
+      }
+      try { await write(packet(3, new Uint8Array(0))); } catch (e) {}               // END
+      setOta(100, false);
+      $("otaText").textContent = "100%  Done";
+      setStatus("Update sent. ESP32 restarts; press Connect again after ~10 seconds.");
+    } catch (e) {
+      setOta(null, false);
+      $("otaText").textContent = "Failed";
+      setStatus("OTA error: " + e.message);
+    }
+    $("otaBtn").disabled = false;
+  }
+  $("otaBtn").onclick = otaUpdate;
 
   // ---------- ON/OFF મોકલવું (બંને રીતે) ----------
   async function sendChanges(changes, via) {
@@ -246,6 +317,11 @@
       list.appendChild(card);
     });
   }
+
+  // Page પર પાછા આવો ત્યારે D1 ની તાજી state બતાવો
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && mode === "net" && token) loadNet();
+  });
 
   showTab("net");
 </script>
